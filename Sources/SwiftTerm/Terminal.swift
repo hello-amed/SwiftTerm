@@ -6206,7 +6206,10 @@ open class Terminal {
             "(?:" + ipv6URLPattern + "|" + schemeURLChars + "+" + optionalBracketedWordSuffix + ")+" +
             noTrailingPunctuation
 
-        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
+        // Keep the cheap token-boundary assertions ahead of directory
+        // repetition. Without them ICU retries the remainder of a long path
+        // at every slash or dot, turning a failed lookup into quadratic work.
+        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?<![\w\/])(?:[\w][\w\-.]*\/)*\$[A-Za-z_]\w*\/|(?<![\w.])\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
         let rootedOrRelativePathBranch =
             rootedOrRelativePathPrefix +
             "(?:" +
@@ -6225,8 +6228,12 @@ open class Terminal {
 
         // Ghostty uses (?<!\$\d*) here, which is unsupported by ICU.
         // We enforce the same intent by skipping any match preceded by '$'.
-        let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
+        // Check the boundary before the forward-looking dot scan. This keeps
+        // invalid suffixes O(n) while still allowing a dot in any path segment.
+        let bareRelativePathBoundary = #"(?<![\w.\/])"#
+        let bareRelativePathPrefix = #"[\w][\w\-.]*\/"#
         let bareRelativePathBranch =
+            bareRelativePathBoundary +
             dottedPathLookahead +
             bareRelativePathPrefix +
             pathChars + "+" +
