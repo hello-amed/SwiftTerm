@@ -83,6 +83,17 @@ struct ViewLineInfo {
     var boxDrawings: [BoxDrawingRenderItem]
 }
 
+#if os(macOS)
+struct CoreGraphicsRowCacheEntry {
+    let line: BufferLine
+    let generation: UInt64
+    let columns: Int
+    let row: Int
+    let commandActive: Bool
+    let lineInfo: ViewLineInfo
+}
+#endif
+
 /// How to place a single glyph within its `columnWidth`-cell slot.
 ///
 /// Full-width (CJK) and other substituted glyphs would otherwise be pinned to
@@ -138,6 +149,9 @@ extension TerminalView {
         self.urlAttributes = [:]
         self.colors = Array(repeating: nil, count: 256)
         self.trueColors = [:]
+#if os(macOS)
+        coreGraphicsRowCache.removeAll()
+#endif
     }
     
     // This is invoked when the font changes to recompute state
@@ -391,6 +405,9 @@ extension TerminalView {
     {
         urlAttributes = [:]
         attributes = [:]
+#if os(macOS)
+        coreGraphicsRowCache.removeAll()
+#endif
         
         terminal.updateFullScreen ()
         queuePendingDisplay()
@@ -824,6 +841,41 @@ extension TerminalView {
                             boxDrawings: boxDrawings)
     }
 
+#if os(macOS)
+    func cachedAttributedLine(row: Int, line: BufferLine, cols: Int) -> ViewLineInfo {
+        let cacheable = selection?.active != true && linkHighlightRange == nil && line.images == nil
+        let commandState: Bool
+        switch linkHighlightMode {
+        case .alwaysWithModifier:
+            commandState = commandActive
+        default:
+            commandState = false
+        }
+        let key = ObjectIdentifier(line)
+        if cacheable,
+           let cached = coreGraphicsRowCache[key],
+           cached.line === line,
+           cached.generation == line.generation,
+           cached.columns == cols,
+           cached.lineInfo.kittyPlaceholders.isEmpty || cached.row == row,
+           cached.commandActive == commandState {
+            return cached.lineInfo
+        }
+        let lineInfo = buildAttributedString(row: row, line: line, cols: cols)
+        if cacheable {
+            coreGraphicsRowCache[key] = CoreGraphicsRowCacheEntry(
+                line: line,
+                generation: line.generation,
+                columns: cols,
+                row: row,
+                commandActive: commandState,
+                lineInfo: lineInfo
+            )
+        }
+        return lineInfo
+    }
+#endif
+
     func shouldUnderlineLink(row: Int, column: Int, width: Int, cell: CharData) -> Bool
     {
         switch linkHighlightMode {
@@ -1251,6 +1303,14 @@ extension TerminalView {
         let lineLeading = CTFontGetLeading(fontSet.normal)
         let yOffset = ceil(lineDescent+lineLeading)
         let displayBuffer = terminal.displayBuffer
+#if os(macOS)
+        if coreGraphicsRowCache.count > max(displayBuffer.rows * 2, 1) {
+            let start = max(0, displayBuffer.yDisp)
+            let end = min(displayBuffer.lines.count, start + displayBuffer.rows)
+            let visibleLines = Set((start..<end).map { ObjectIdentifier(displayBuffer.lines[$0]) })
+            coreGraphicsRowCache = coreGraphicsRowCache.filter { visibleLines.contains($0.key) }
+        }
+#endif
 
         func calcLineOffset (forRow: Int) -> CGFloat {
             cellDimension.height * CGFloat (forRow-bufferOffset+1)
@@ -1354,7 +1414,11 @@ extension TerminalView {
             } 
             #endif
             let line = displayBuffer.lines [row]
+#if os(macOS)
+            let lineInfo = cachedAttributedLine(row: row, line: line, cols: displayBuffer.cols)
+#else
             let lineInfo = buildAttributedString(row: row, line: line, cols: displayBuffer.cols)
+#endif
             let rowBase = lineOrigin.y + cellDimension.height
             var underTextImages: [AppleImage] = []
             var overTextKittyImages: [AppleImage] = []
