@@ -204,6 +204,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     private var findBarOptions: SearchOptions = SearchOptions()
     var debug: TerminalDebugView?
     var pendingDisplay: Bool = false
+    var coreGraphicsRowCache: [ObjectIdentifier: CoreGraphicsRowCacheEntry] = [:]
     /// Output received shortly after local input is likely echo or prompt redraw;
     /// render it without the 16.67ms frame-rate throttle so typing feels responsive.
     var lastUserInputUptimeNs: UInt64 = 0
@@ -674,6 +675,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             if settingFg { return }
             settingFg = true
             _nativeFg = newValue
+            coreGraphicsRowCache.removeAll()
             terminal.foregroundColor = nativeForegroundColor.getTerminalColor ()
             settingFg = false
         }
@@ -690,17 +692,23 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             if settingBg { return }
             settingBg = true
             _nativeBg = newValue
+            coreGraphicsRowCache.removeAll()
             terminal.backgroundColor = nativeBackgroundColor.getTerminalColor ()
             settingBg = false
         }
     }
     
     /// Controls weather to use high ansi colors, if false terminal will use bold text instead of high ansi colors
-    public var useBrightColors: Bool = true
+    public var useBrightColors: Bool = true {
+        didSet {
+            coreGraphicsRowCache.removeAll()
+        }
+    }
 
     /// When true, block element (U+2580-U+259F) and box drawing (U+2500-U+257F) characters use custom rendering.
     public var customBlockGlyphs: Bool = true {
         didSet {
+            coreGraphicsRowCache.removeAll()
             terminal.updateFullScreen()
             queuePendingDisplay()
         }
@@ -892,6 +900,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     /// Controls link highlighting and link activation behavior.
     public var linkHighlightMode: LinkHighlightMode = .hoverWithModifier {
         didSet {
+            coreGraphicsRowCache.removeAll()
             linkHighlightRange = nil
             updateLinkHighlightTracking()
             terminal.updateFullScreen()

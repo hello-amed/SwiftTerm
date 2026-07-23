@@ -58,6 +58,14 @@ final class LinkLookupTests: TerminalDelegate {
         #expect(link == "/tmp/example.txt")
     }
 
+    @Test func testImplicitRelativePathWithDotInFirstDirectoryLookup() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 30, rows: 1))
+        terminal.feed(text: "foo.bar/baz")
+
+        let link = terminal.link(at: .buffer(Position(col: 9, row: 0)), mode: .explicitAndImplicit)
+        #expect(link == "foo.bar/baz")
+    }
+
     @Test func testImplicitUrlLookupAcrossWrappedLines() {
         let url = "https://example.com/path"
         let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 8, rows: 4))
@@ -119,6 +127,60 @@ final class LinkLookupTests: TerminalDelegate {
 
         let nextRowLink = terminal.link(at: .buffer(Position(col: 2, row: 1)), mode: .explicitAndImplicit)
         #expect(nextRowLink == nil)
+    }
+
+    @Test func testImplicitLookupRejectsLongPathLikeNonLinkWithoutQuadraticScan() {
+        let text = String(repeating: "segment/", count: 2_000) + "file:"
+        let terminal = Terminal(
+            delegate: self,
+            options: TerminalOptions(cols: text.count, rows: 1)
+        )
+        terminal.feed(text: text)
+
+        let start = ContinuousClock.now
+        let link = terminal.link(
+            at: .buffer(Position(col: text.count - 2, row: 0)),
+            mode: .explicitAndImplicit
+        )
+        let elapsed = start.duration(to: .now)
+
+        #expect(link == nil)
+        #expect(elapsed < .seconds(1))
+    }
+
+    @Test func testImplicitLookupRejectsLongDottedNonLinkWithoutQuadraticScan() {
+        let text = String(repeating: "a.", count: 4_000) + ","
+        let terminal = Terminal(
+            delegate: self,
+            options: TerminalOptions(cols: text.count, rows: 1)
+        )
+        terminal.feed(text: text)
+
+        let start = ContinuousClock.now
+        let link = terminal.link(
+            at: .buffer(Position(col: text.count - 2, row: 0)),
+            mode: .explicitAndImplicit
+        )
+        let elapsed = start.duration(to: .now)
+
+        #expect(link == nil)
+        #expect(elapsed < .seconds(1))
+    }
+
+    @Test func testImplicitLookupStillAcceptsLongValidPath() {
+        let text = String(repeating: "segment/", count: 2_000) + "file.txt"
+        let terminal = Terminal(
+            delegate: self,
+            options: TerminalOptions(cols: text.count, rows: 1)
+        )
+        terminal.feed(text: text)
+
+        let link = terminal.link(
+            at: .buffer(Position(col: text.count - 2, row: 0)),
+            mode: .explicitAndImplicit
+        )
+
+        #expect(link == text)
     }
 
     @Test func testImplicitBareDomainDoesNotMatch() {
