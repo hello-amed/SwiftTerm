@@ -35,6 +35,7 @@ public final class Buffer {
     /// scrollback cap the content height stays constant while rows shift,
     /// so a pixel-based anchor drifts by one row per trimmed line.
     public var totalLinesTrimmed: Int { linesTop }
+    public var lineCount: Int { _lines.count }
 
 
     /// This is the index into the `lines` array that corresponds to the top row of displayed

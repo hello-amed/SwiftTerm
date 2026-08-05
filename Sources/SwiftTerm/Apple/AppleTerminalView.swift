@@ -611,6 +611,10 @@ extension TerminalView {
         return nsattr
     }
 
+    public func resolvedAttributes(for attribute: Attribute) -> [NSAttributedString.Key: Any] {
+        getAttributes(attribute, withUrl: false) ?? [:]
+    }
+
     private func kittyImageFromRgba(bytes: [UInt8], width: Int, height: Int) -> TTImage? {
         let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
